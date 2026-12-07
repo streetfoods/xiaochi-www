@@ -1,0 +1,28 @@
+{
+  "name": "小吃地图",
+  "short_name": "小吃地图",
+  "description": "一张世界地图，吃遍全球小吃与名店。中国 34 省级代表小吃、老字号名店、世界 30+ 国家的街头味道，在地图上点开每一家店、每一道小吃，讲清来历、做法、风味与传承。中英双语。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16100b",
+  "theme_color": "#16100b",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

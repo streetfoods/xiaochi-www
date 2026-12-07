@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>小吃地图 — 我的收藏</title><meta name="robots" content="noindex"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css"><script>(function(){try{var t=localStorage.getItem('xc-theme');if(t==='dark'||t==='light'){document.documentElement.dataset.theme=t}}catch(e){};try{var p=location.pathname;var lang=(p==='/en'||p.indexOf('/en/')===0)?'en':'zh';document.documentElement.lang=lang}catch(e){}})();</script><style>.favs-main{max-width:680px;margin:80px auto 40px;padding:0 16px}
+.favs-main h1{font-size:1.4em;margin-bottom:4px}
+.favs-sub{color:var(--txt-3);font-size:.85em;margin-bottom:20px}
+.fav-card{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px;text-decoration:none;color:inherit;transition:border-color .15s}
+.fav-card:hover{border-color:var(--brand)}
+.fav-card .fav-emoji{font-size:1.5em;flex-shrink:0}
+.fav-card .fav-name{font-weight:600;font-size:.95em}
+.fav-card .fav-region{font-size:.8em;color:var(--txt-3)}
+.favs-empty{text-align:center;color:var(--txt-3);padding:60px 0}
+.favs-empty a{color:var(--brand)}</style></head><body class="page-body"><header class="topbar"><a class="brand" href="/" aria-label="小吃地图"><span class="brand-mark" aria-hidden="true">🍜</span> <span class="brand-text">小吃地图</span></a><div class="top-tools"><a class="icon-btn" href="/" style="display:inline-flex;align-items:center">小吃地图</a></div></header><div class="site-rail"><nav class="site-nav" aria-label="全站频道"><a class="site-nav-item on" href="https://www.xiaochi.org/" aria-current="page" title="地图总览与全站精选"><span class="site-nav-ico" aria-hidden="true">◎</span><span class="site-nav-label">总览</span></a><a class="site-nav-item" href="https://snack.xiaochi.org/" title="全球街头小吃"><span class="site-nav-ico" aria-hidden="true">🍜</span><span class="site-nav-label">小吃</span></a><a class="site-nav-item" href="https://shop.xiaochi.org/" title="老字号与世界名店"><span class="site-nav-ico" aria-hidden="true">🏮</span><span class="site-nav-label">名店</span></a><a class="site-nav-item" href="https://food.xiaochi.org/" title="人物·技法·食俗·物产"><span class="site-nav-ico" aria-hidden="true">📚</span><span class="site-nav-label">知识</span></a></nav></div><main class="favs-main"><h1>❤️ 我的收藏</h1><p class="favs-sub" id="favsSub"></p><div id="favsList"><p class="favs-empty">加载中…</p></div></main><script type="module">import { initData, getById, isSnack } from '/assets/js/entry.js';
+try {
+  await initData();
+  const raw = JSON.parse(localStorage.getItem('xc-favs') || '[]');
+  const list = document.getElementById('favsList');
+  const sub = document.getElementById('favsSub');
+  if (!raw.length) {
+    list.innerHTML = '<div class="favs-empty"><p>还没有收藏。</p><p>在详情页点击 ❤️ 即可收藏喜欢的小吃或店铺。</p><p><a href="/">← 回首页逛逛</a></p></div>';
+    sub.textContent = '';
+  } else {
+    sub.textContent = raw.length + ' 条收藏';
+    list.innerHTML = raw.map(id => {
+      const rec = getById(id);
+      if (!rec) return '';
+      const emoji = rec.emoji || (isSnack(id) ? '🍽️' : '🏪');
+      const href = (isSnack(id) ? '/?s=' : '/?sp=') + id;
+      return '<a class="fav-card" href="' + href + '"><span class="fav-emoji">' + emoji + '</span><span><span class="fav-name">' + (rec.zh || rec.en || id) + '</span><br><span class="fav-region">' + (rec.en || '') + '</span></span></a>';
+    }).join('');
+    if (!list.innerHTML) list.innerHTML = '<p class="favs-empty">收藏的条目可能已下架。</p>';
+  }
+} catch(e) {
+  document.getElementById('favsList').innerHTML = '<p class="favs-empty">加载失败，请刷新重试。</p>';
+}</script><footer class="site-footer"><div class="site-footer-inner"><nav class="site-footer-nav" aria-label="站点导航"><a class="site-footer-link on" href="https://www.xiaochi.org/"><span aria-hidden="true">◎</span> 总览</a><a class="site-footer-link" href="https://snack.xiaochi.org/"><span aria-hidden="true">🍜</span> 小吃</a><a class="site-footer-link" href="https://shop.xiaochi.org/"><span aria-hidden="true">🏮</span> 名店</a><a class="site-footer-link" href="https://food.xiaochi.org/"><span aria-hidden="true">📚</span> 知识</a></nav><div class="site-footer-meta"><a class="site-footer-lang" href="https://www.xiaochi.org/en/" hreflang="en">English</a> <span>© 2026 小吃地图 · 出版级双语内容 · 来源可查</span></div></div></footer></body></html>
