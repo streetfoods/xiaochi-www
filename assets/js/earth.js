@@ -75,58 +75,34 @@ if (root) {
   }
   loadLevel(0);
 
-  // 只把当前视野需要的影像区域读入内存，避免 16K 贴图整张解码成 ImageData
-  const sampleCanvas = document.createElement('canvas');
-  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-  const sample = { idx: -1, key: '', sx: 0, sy: 0, sw: 0, sh: 0, w: 0, h: 0, data: null };
-  let frameData = null, frameW = 0, frameH = 0;
-
-  function prepareSample(idx, cx, cy, radius, w, h) {
+  // 贴图按 512px 分块缓存：拖动时绝大多数像素直接命中已解码的块，
+  // 只有视野边缘才按需 getImageData 一小块。彻底告别「每帧重挖整张影像」。
+  const TILE = 512, TILE_MAX = 48;
+  const tileCache = new Map();
+  const tileCanvas = document.createElement('canvas');
+  tileCanvas.width = tileCanvas.height = TILE;
+  const tileCtx = tileCanvas.getContext('2d', { willReadFrequently: true });
+  function tileAt(idx, tx, ty, tilesX, tilesY) {
+    const key = idx + '|' + tx + '|' + ty;
+    const hit = tileCache.get(key);
+    if (hit) return hit;
     const L = LEVELS[idx], img = levelImgs[idx];
-    const cosL = Math.cos(lon0), sinL = Math.sin(lon0), cosB = Math.cos(lat0), sinB = Math.sin(lat0);
-    const cl = ((lon0 * R2D + 180) % 360 + 360) % 360 - 180;
-    let minD = 180, maxD = -180, minP = 90, maxP = -90, hits = 0;
-    const rr = radius * 0.985;
-    const xs = [cx - rr, cx - rr * .7, cx - rr * .35, cx, cx + rr * .35, cx + rr * .7, cx + rr].map(v => clamp(v, 0, w));
-    const ys = [cy - rr, cy - rr * .7, cy - rr * .35, cy, cy + rr * .35, cy + rr * .7, cy + rr].map(v => clamp(v, 0, h));
-    for (const y of ys) for (const x of xs) {
-      const xx = (x - cx) / radius, yy = (cy - y) / radius, r2 = xx * xx + yy * yy;
-      if (r2 > 1) continue;
-      const z = Math.sqrt(1 - r2);
-      const rz = -yy * sinB + z * cosB;
-      const wy = yy * cosB + z * sinB;
-      const wx = xx * cosL + rz * sinL;
-      const wz = -xx * sinL + rz * cosL;
-      const lat = Math.asin(clamp(wy, -1, 1)) * R2D;
-      const lng = Math.atan2(wx, wz) * R2D;
-      const d = ((lng - cl + 540) % 360) - 180;
-      minD = Math.min(minD, d); maxD = Math.max(maxD, d);
-      minP = Math.min(minP, lat); maxP = Math.max(maxP, lat);
-      hits++;
-    }
-    if (!hits) { minD = -4; maxD = 4; minP = lat0 * R2D - 4; maxP = lat0 * R2D + 4; }
-    const pad = Math.max(1.6, 180 / L.w);
-    minD -= pad; maxD += pad; minP -= pad; maxP += pad;
-    let sx, sw;
-    if (maxD - minD > 190) { sx = 0; sw = L.w; }
-    else {
-      sx = ((cl + 180) / 360) * L.w + (minD / 360) * L.w;
-      sw = ((maxD - minD) / 360) * L.w;
-      if (sx < 0 || sx + sw > L.w) { sx = 0; sw = L.w; }
-    }
-    const sy = clamp(((90 - maxP) / 180) * L.h, 0, L.h - 1);
-    const sh = clamp(((maxP - minP) / 180) * L.h, 2, L.h - sy);
-    const key = `${idx}|${Math.round(sx)}|${Math.round(sy)}|${Math.round(sw)}|${Math.round(sh)}`;
-    if (sample.key === key && sample.idx === idx && sample.data) return;
-    const scale = Math.min(1, 4096 / sw, 2048 / sh);
-    const bw = Math.max(2, Math.round(sw * scale)), bh = Math.max(2, Math.round(sh * scale));
-    if (sampleCanvas.width !== bw || sampleCanvas.height !== bh) { sampleCanvas.width = bw; sampleCanvas.height = bh; }
-    sampleCtx.imageSmoothingEnabled = true;
-    sampleCtx.imageSmoothingQuality = 'high';
-    sampleCtx.clearRect(0, 0, bw, bh);
-    sampleCtx.drawImage(img, sx, sy, sw, sh, 0, 0, bw, bh);
-    Object.assign(sample, { idx, key, sx, sy, sw, sh, w: bw, h: bh, data: sampleCtx.getImageData(0, 0, bw, bh).data });
+    if (!img?.naturalWidth || tx >= tilesX || ty >= tilesY) return null;
+    const sw = Math.min(TILE, L.w - tx * TILE), sh = Math.min(TILE, L.h - ty * TILE);
+    if (sw <= 0 || sh <= 0) return null;
+    tileCtx.clearRect(0, 0, TILE, TILE);
+    tileCtx.drawImage(img, tx * TILE, ty * TILE, sw, sh, 0, 0, sw, sh);
+    const entry = { d: tileCtx.getImageData(0, 0, sw, sh).data, w: sw };
+    if (tileCache.size >= TILE_MAX) tileCache.delete(tileCache.keys().next().value);
+    tileCache.set(key, entry);
+    return entry;
   }
+
+  // 球面先画到离屏缓冲再缩放贴回主画布：逐像素循环量随质量档平方下降。
+  // 拖动/动画时自动降到约一半分辨率，松手后恢复清晰。
+  const sphereCanvas = document.createElement('canvas');
+  const sphereCtx = sphereCanvas.getContext('2d', { willReadFrequently: true });
+  let sphereData = null, sphereNw = 0, sphereNh = 0;
 
   /* ---------- 视角状态 ---------- */
   let lon0 = 105 * D2R, lat0 = 22 * D2R, zoom = 1, panX = 0, panY = 0;
@@ -229,48 +205,76 @@ if (root) {
     if (idx < 0) for (let i = LEVELS.length - 1; i >= 0; i--) if (levelImgs[i]) { idx = i; break; }
     if (idx < 0) return;
     const L = LEVELS[idx];
-    prepareSample(idx, cx, cy, radius, w, h);
+    if (!levelImgs[idx]?.naturalWidth) return;
+
+    // 只渲染球体落在视口内的那块矩形，放大到 24× 也不会被拉伸糊掉。
+    // 交互中降低离屏分辨率，松手后自动恢复清晰。
     const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(w, Math.ceil(cx + radius));
     const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(h, Math.ceil(cy + radius));
     const bw = x1 - x0, bh = y1 - y0;
     if (bw <= 0 || bh <= 0) return;
-    if (bw !== frameW || bh !== frameH || !frameData) { frameData = ctx.createImageData(bw, bh); frameW = bw; frameH = bh; }
-    const d = frameData.data, s = sample.data, sw = sample.w, sh = sample.h;
-    const sx = sample.sx, sy = sample.sy, sScaleX = sw / sample.sw, sScaleY = sh / sample.sh;
+    const q = (interacting || performance.now() - lastInput < 160) ? 0.5 : 0.78;
+    const Nw = Math.max(2, Math.round(bw * q)), Nh = Math.max(2, Math.round(bh * q));
+    if (Nw !== sphereNw || Nh !== sphereNh) {
+      sphereCanvas.width = Nw; sphereCanvas.height = Nh;
+      sphereData = sphereCtx.createImageData(Nw, Nh);
+      sphereNw = Nw; sphereNh = Nh;
+    }
+    const d = sphereData.data;
     const cosL = Math.cos(lon0), sinL = Math.sin(lon0), cosB = Math.cos(lat0), sinB = Math.sin(lat0);
-    for (let y = y0; y < y1; y++) {
-      const yy = (cy - y - .5) / radius, yy2 = yy * yy;
-      for (let x = x0; x < x1; x++) {
-        const i = ((y - y0) * bw + (x - x0)) * 4;
-        const xx = (x + .5 - cx) / radius, r2 = xx * xx + yy2;
-        if (r2 > 1) { d[i + 3] = 0; continue; }
+    // 列方向常量预计算：内层循环只保留 sqrt / asin / atan2 三个超越函数
+    const stepX = 1 / (radius * q);
+    const xBase = (x0 - cx) / radius + 0.5 * stepX;
+    const yBase = (cy - y0) / radius - 0.5 * stepX;
+    const colX = new Float32Array(Nw), colX2 = new Float32Array(Nw), colDiff = new Float32Array(Nw);
+    for (let x = 0; x < Nw; x++) {
+      const u = xBase + x * stepX;
+      colX[x] = u; colX2[x] = u * u; colDiff[x] = u * -0.35;
+    }
+    const tilesX = Math.ceil(L.w / TILE), tilesY = Math.ceil(L.h / TILE);
+    const scx = L.w / 360, scy = L.h / 180;
+    let cTx = -1, cTy = -1, curD = null, curW = TILE, o = 0;
+    for (let y = 0; y < Nh; y++) {
+      const vy = yBase - y * stepX, vy2 = vy * vy;
+      const wyB = vy * cosB, rzB = -vy * sinB, rowDiff = vy * 0.32;
+      for (let x = 0; x < Nw; x++, o += 4) {
+        const r2 = colX2[x] + vy2;
+        if (r2 > 1) { d[o + 3] = 0; continue; }
         const z = Math.sqrt(1 - r2);
-        const rz = -yy * sinB + z * cosB;
-        const wy = yy * cosB + z * sinB;
-        const wx = xx * cosL + rz * sinL;
-        const wz = -xx * sinL + rz * cosL;
-        const lat = Math.asin(clamp(wy, -1, 1)) * R2D;
+        const rz = rzB + z * cosB;
+        const wy = wyB + z * sinB;
+        const wx = colX[x] * cosL + rz * sinL;
+        const wz = rz * cosL - colX[x] * sinL;
+        const lat = Math.asin(wy < -1 ? -1 : wy > 1 ? 1 : wy) * R2D;
         const lng = Math.atan2(wx, wz) * R2D;
-        const iu = ((lng + 180) / 360) * L.w;
-        const iv = ((90 - lat) / 180) * L.h;
-        const bu = clamp(Math.round((iu - sx) * sScaleX), 0, sw - 1);
-        const bv = clamp(Math.round((iv - sy) * sScaleY), 0, sh - 1);
-        const ti = (bv * sw + bu) * 4;
-        const diff = Math.max(0, xx * -0.35 + yy * 0.32 + z * 0.88);
-        const light = 0.56 + 0.58 * diff;
-        const rim = Math.pow(1 - z, 4);
-        d[i] = Math.min(255, s[ti] * light + 24 * rim);
-        d[i + 1] = Math.min(255, s[ti + 1] * light + 68 * rim);
-        d[i + 2] = Math.min(255, s[ti + 2] * light + 138 * rim);
-        d[i + 3] = 255;
+        const iu = (lng + 180) * scx, iv = (90 - lat) * scy;
+        let tx = (iu / TILE) | 0, ty = (iv / TILE) | 0;
+        if (tx < 0) tx = 0; else if (tx >= tilesX) tx = tilesX - 1;
+        if (ty < 0) ty = 0; else if (ty >= tilesY) ty = tilesY - 1;
+        if (tx !== cTx || ty !== cTy) {
+          const e = tileAt(idx, tx, ty, tilesX, tilesY);
+          curD = e?.d || null; curW = e?.w || TILE;
+          cTx = tx; cTy = ty;
+        }
+        let ox = (iu - tx * TILE) | 0, oy = (iv - ty * TILE) | 0;
+        if (ox < 0) ox = 0; else if (ox >= curW) ox = curW - 1;
+        if (oy < 0) oy = 0; else if (oy >= curW) oy = curW - 1;
+        const ti = curD ? (oy * curW + ox) * 4 : 0;
+        const q = 1 - z, q2 = q * q, rim = q2 * q2;
+        const light = 0.56 + 0.58 * Math.max(0, colDiff[x] + rowDiff + z * 0.88);
+        d[o] = (curD ? curD[ti] : 30) * light + 24 * rim;
+        d[o + 1] = (curD ? curD[ti + 1] : 80) * light + 68 * rim;
+        d[o + 2] = (curD ? curD[ti + 2] : 140) * light + 138 * rim;
+        d[o + 3] = 255;
       }
     }
+    sphereCtx.putImageData(sphereData, 0, 0);
     ctx.save();
     ctx.shadowColor = 'rgba(48,128,214,.42)'; ctx.shadowBlur = 38;
     ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(10,30,60,.3)'; ctx.fill();
     ctx.restore();
-    ctx.putImageData(frameData, x0, y0);
+    ctx.drawImage(sphereCanvas, x0, y0, bw, bh);
   }
 
   let view = { cx: 0, cy: 0, radius: 0, w: 0, h: 0 };
@@ -509,7 +513,7 @@ if (root) {
       }
       down = null;
     }
-    interacting = false; lastInput = performance.now();
+    interacting = false; lastInput = performance.now(); dirty = true;
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
