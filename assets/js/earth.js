@@ -52,10 +52,10 @@ if (root) {
 
   /* ---------- 渐进式卫星贴图：2048 → 4K → 8K → 16K，按需加载 ---------- */
   const LEVELS = [
-    { file: 'earth-blue-marble.webp', w: 2048, h: 1024 },
+    { file: 'earth-blue-marble.webp', w: 3840, h: 1920 },
     { file: 'earth-blue-marble-4k.webp', w: 4096, h: 2048 },
     { file: 'earth-blue-marble-8k.webp', w: 8192, h: 4096 },
-    { file: 'earth-blue-marble-16k.webp', w: 16384, h: 8192 }
+    { file: 'earth-blue-marble-16k.webp', w: 16383, h: 8192 }
   ];
   const levelImgs = [], loading = new Set(), failedLevels = new Set();
   function loadLevel(i) {
@@ -63,7 +63,13 @@ if (root) {
     loading.add(i);
     const im = new Image();
     im.decoding = 'async';
-    im.onload = () => { levelImgs[i] = im; loading.delete(i); dirty = true; };
+    // 以图片真实像素为准：写死的尺寸一旦与文件不符，采样源矩形就会整体错位
+    im.onload = () => {
+      levelImgs[i] = im;
+      LEVELS[i].w = im.naturalWidth;
+      LEVELS[i].h = im.naturalHeight;
+      loading.delete(i); dirty = true;
+    };
     im.onerror = () => { loading.delete(i); failedLevels.add(i); };
     im.src = new URL(`../img/${LEVELS[i].file}`, import.meta.url).href;
   }
