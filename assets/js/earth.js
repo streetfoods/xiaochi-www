@@ -168,7 +168,9 @@ if (root) {
 
   function rebuildClusters() {
     if (!dataReady) return;
-    const step = zoom < 1.5 ? 4 : zoom < 2.2 ? 1.5 : zoom < 3 ? 0.45 : zoom < 5 ? 0.08 : zoom < 9 ? 0.02 : zoom < 15 ? 0.006 : 0.002;
+    let step = zoom < 1.5 ? 4 : zoom < 2.2 ? 1.5 : zoom < 3 ? 0.45 : zoom < 5 ? 0.08 : zoom < 9 ? 0.02 : zoom < 15 ? 0.006 : 0.002;
+    // 窄屏聚合更粗，避免几十个光圈把小小的地球完全盖住
+    if (window.innerWidth <= 760) step *= 2.4;
     const q = query.trim().toLowerCase();
     const map = new Map();
     for (const g of groups) {
@@ -217,6 +219,8 @@ if (root) {
       if (LEVELS[i].w <= need * 1.5) idx = i;
       if (need > LEVELS[i].w * 0.78 && i + 1 < LEVELS.length) loadLevel(i + 1);
     }
+    // 小屏上球体周长不足以命中最高档阈值时，仍用现有最高清贴图渲染，避免只显示点位
+    if (idx < 0) for (let i = LEVELS.length - 1; i >= 0; i--) if (levelImgs[i]) { idx = i; break; }
     if (idx < 0) return;
     const L = LEVELS[idx];
     prepareSample(idx, cx, cy, radius, w, h);
@@ -271,7 +275,7 @@ if (root) {
     ctx.clearRect(0, 0, w, h);
     if (!levelImgs[0]) return;
     const big = w > 820;
-    const base = big ? Math.min(h * 0.92, w * 0.46) : Math.min(h * 0.44, w * 0.86);
+    const base = big ? Math.min(h * 0.92, w * 0.46) : Math.min(h * 0.52, w * 0.94);
     const diameter = base * zoom;
     const cx = (big ? (0.72 - Math.min(0.18, (zoom - 1) * 0.075)) * w : w * 0.5) + panX;
     const cy = (big ? h * 0.5 : h * 0.3) + panY;
@@ -289,7 +293,7 @@ if (root) {
     for (const c of clusters) {
       const p = project(c.lead || c.members[0], cx, cy, radius);
       if (p.z <= 0.09) continue;
-      const r = (c.kind === 's' ? 4.2 : 5.2) + Math.min(7, Math.sqrt(c.count) * 1.35) + Math.min(4, (zoom - 1) * 1.5);
+      const r = ((c.kind === 's' ? 4.2 : 5.2) + Math.min(7, Math.sqrt(c.count) * 1.35) + Math.min(4, (zoom - 1) * 1.5)) * (big ? 1 : .8);
       const alpha = Math.min(1, (p.z - 0.09) * 6);
       const on = selected?.k === c.k;
       ctx.save();
@@ -303,7 +307,7 @@ if (root) {
       ctx.strokeStyle = on ? '#fff' : (c.kind === 's' ? 'rgba(255,255,255,.72)' : 'rgba(255,255,255,.62)');
       ctx.beginPath(); ctx.arc(p.x, p.y, r + (on ? 5 : 3), 0, Math.PI * 2); ctx.stroke();
       if (c.count > 1) {
-        ctx.fillStyle = '#1a1008'; ctx.font = '700 10px system-ui,sans-serif';
+        ctx.fillStyle = '#1a1008'; ctx.font = `700 ${big ? 10 : 9}px system-ui,sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(String(c.count).length > 2 ? '99+' : String(c.count), p.x, p.y + .5);
       }
