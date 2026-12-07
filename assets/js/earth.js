@@ -17,7 +17,7 @@ if (root) {
   // 全站只保留顶部一个搜索入口：这里接管它的输入与建议，直接驱动地球定位
   const searchInput = document.getElementById('q') || document.getElementById('earthSearch');
   const resultsBox = document.getElementById('suggest') || document.getElementById('earthResults');
-  const filterBar = document.getElementById('earthExplorebar');
+  const kindControls = () => [...document.querySelectorAll('#earthHome [data-kind], #earthExplorebar [data-kind]')];
   const defaultKind = root.dataset.defaultKind || 'all';
   const D2R = Math.PI / 180, R2D = 180 / Math.PI, MAX_ZOOM = 24;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,6 +28,18 @@ if (root) {
   let groups = [], clusters = [], query = '', kind = defaultKind, selected = null, hovered = null;
   let dataReady = false, failed = false;
   const ctx = canvas?.getContext('2d', { alpha: true });
+  function setKind(v) {
+    kind = v;
+    kindControls().forEach(btn => {
+      const on = btn.dataset.kind === v;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    selected = null;
+    renderDetail();
+    rebuildClusters();
+    dirty = true;
+  }
   if (!ctx) failed = true;
 
   function useFallback() {
@@ -35,7 +47,7 @@ if (root) {
     if (mapBox) mapBox.style.display = 'none';
     if (fallback) fallback.hidden = false;
     if (pauseBtn) pauseBtn.hidden = true;
-    if (filterBar) filterBar.style.display = 'none';
+    kindControls().forEach(el => { el.closest('.earth-layer-switch, .map-guide')?.setAttribute('hidden', ''); });
   }
 
   /* ---------- 渐进式卫星贴图：2048 → 4K → 8K → 16K，按需加载 ---------- */
@@ -385,8 +397,12 @@ if (root) {
     if (!g) return;
     query = ''; if (searchInput) searchInput.value = '';
     if (resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; }
-    kind = defaultKind;
-    filterBar?.querySelectorAll('[data-kind]').forEach(btn => btn.classList.toggle('on', btn.dataset.kind === defaultKind));
+    if (kind !== 'all' && kind !== g.t) setKind(g.t);
+    else kindControls().forEach(btn => {
+      const on = btn.dataset.kind === kind;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
     rebuildClusters();
     flyTo(g.lat, g.lng, 5);
     selected = { k: g.k, lead: g, members: [g], count: g.c };
@@ -410,12 +426,9 @@ if (root) {
   document.addEventListener('click', e => {
     if (!e.target.closest('.search-box') && resultsBox) resultsBox.hidden = true;
   });
-  filterBar?.addEventListener('click', e => {
-    const b = e.target.closest('[data-kind]'); if (!b) return;
-    kind = b.dataset.kind;
-    filterBar.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b));
-    selected = null; renderDetail();
-    rebuildClusters(); dirty = true;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('#earthHome [data-kind], #earthExplorebar [data-kind]'); if (!b) return;
+    setKind(b.dataset.kind);
   });
 
   /* ---------- 交互 ---------- */
