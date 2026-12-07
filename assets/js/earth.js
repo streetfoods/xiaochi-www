@@ -1,5 +1,5 @@
 // 首页可交互卫星地球：本地 NASA Blue Marble 影像 + Canvas 2D 球面渲染
-// 支持拖拽旋转、滚轮/双指缩放、平移、点位聚合、点击定位与内容直达。零 Key、零第三方瓦片。
+// 支持拖拽旋转、滚轮/双指连续放大（最高 24×）、平移、点位聚合、点击定位与内容直达。零 Key、零第三方瓦片。
 import { net } from './net.js';
 
 const root = document.getElementById('earthHome');
@@ -17,9 +17,7 @@ if (root) {
   const searchInput = document.getElementById('earthSearch');
   const resultsBox = document.getElementById('earthResults');
   const filterBar = document.getElementById('earthExplorebar');
-  const TEX_URL = new URL('../img/earth-blue-marble.webp', import.meta.url).href;
-  const DATA_URL = new URL('../../data/globe.json', import.meta.url).href;
-  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI, MAX_ZOOM = 24;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nameOf = o => (ZH ? o?.zh || o?.en : o?.en || o?.zh) || '';
@@ -27,7 +25,7 @@ if (root) {
 
   let groups = [], clusters = [], query = '', kind = 'all', selected = null, hovered = null;
   let dataReady = false, failed = false;
-  const ctx = canvas?.getContext('2d');
+  const ctx = canvas?.getContext('2d', { alpha: true });
   if (!ctx) failed = true;
 
   function useFallback() {
@@ -38,30 +36,85 @@ if (root) {
     if (filterBar) filterBar.style.display = 'none';
   }
 
-  /* ---------- 卫星贴图 ---------- */
-  const img = new Image();
-  img.decoding = 'async';
-  let tex = null, tw = 2048, th = 1024;
-  img.onload = () => {
-    try {
-      const c = document.createElement('canvas');
-      c.width = tw; c.height = th;
-      const tc = c.getContext('2d', { willReadFrequently: true });
-      tc.drawImage(img, 0, 0, tw, th);
-      tex = tc.getImageData(0, 0, tw, th).data;
-      dirty = true;
-    } catch { useFallback(); }
-  };
-  img.onerror = useFallback;
-  img.src = TEX_URL;
+  /* ---------- 渐进式卫星贴图：2048 → 4K → 8K → 16K，按需加载 ---------- */
+  const LEVELS = [
+    { file: 'earth-blue-marble.webp', w: 2048, h: 1024 },
+    { file: 'earth-blue-marble-4k.webp', w: 4096, h: 2048 },
+    { file: 'earth-blue-marble-8k.webp', w: 8192, h: 4096 },
+    { file: 'earth-blue-marble-16k.webp', w: 16384, h: 8192 }
+  ];
+  const levelImgs = [], loading = new Set(), failedLevels = new Set();
+  function loadLevel(i) {
+    if (i < 0 || i >= LEVELS.length || levelImgs[i] || loading.has(i) || failedLevels.has(i)) return;
+    loading.add(i);
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => { levelImgs[i] = im; loading.delete(i); dirty = true; };
+    im.onerror = () => { loading.delete(i); failedLevels.add(i); };
+    im.src = new URL(`../img/${LEVELS[i].file}`, import.meta.url).href;
+  }
+  loadLevel(0);
 
-  /* ---------- 视角状态：中心经度 / 中心纬度 / 缩放 / 平移 ---------- */
+  // 只把当前视野需要的影像区域读入内存，避免 16K 贴图整张解码成 ImageData
+  const sampleCanvas = document.createElement('canvas');
+  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+  const sample = { idx: -1, key: '', sx: 0, sy: 0, sw: 0, sh: 0, w: 0, h: 0, data: null };
+  let frameData = null, frameW = 0, frameH = 0;
+
+  function prepareSample(idx, cx, cy, radius, w, h) {
+    const L = LEVELS[idx], img = levelImgs[idx];
+    const cosL = Math.cos(lon0), sinL = Math.sin(lon0), cosB = Math.cos(lat0), sinB = Math.sin(lat0);
+    const cl = ((lon0 * R2D + 180) % 360 + 360) % 360 - 180;
+    let minD = 180, maxD = -180, minP = 90, maxP = -90, hits = 0;
+    const rr = radius * 0.985;
+    const xs = [cx - rr, cx - rr * .7, cx - rr * .35, cx, cx + rr * .35, cx + rr * .7, cx + rr].map(v => clamp(v, 0, w));
+    const ys = [cy - rr, cy - rr * .7, cy - rr * .35, cy, cy + rr * .35, cy + rr * .7, cy + rr].map(v => clamp(v, 0, h));
+    for (const y of ys) for (const x of xs) {
+      const xx = (x - cx) / radius, yy = (cy - y) / radius, r2 = xx * xx + yy * yy;
+      if (r2 > 1) continue;
+      const z = Math.sqrt(1 - r2);
+      const rz = -yy * sinB + z * cosB;
+      const wy = yy * cosB + z * sinB;
+      const wx = xx * cosL + rz * sinL;
+      const wz = -xx * sinL + rz * cosL;
+      const lat = Math.asin(clamp(wy, -1, 1)) * R2D;
+      const lng = Math.atan2(wx, wz) * R2D;
+      const d = ((lng - cl + 540) % 360) - 180;
+      minD = Math.min(minD, d); maxD = Math.max(maxD, d);
+      minP = Math.min(minP, lat); maxP = Math.max(maxP, lat);
+      hits++;
+    }
+    if (!hits) { minD = -4; maxD = 4; minP = lat0 * R2D - 4; maxP = lat0 * R2D + 4; }
+    const pad = Math.max(1.6, 180 / L.w);
+    minD -= pad; maxD += pad; minP -= pad; maxP += pad;
+    let sx, sw;
+    if (maxD - minD > 190) { sx = 0; sw = L.w; }
+    else {
+      sx = ((cl + 180) / 360) * L.w + (minD / 360) * L.w;
+      sw = ((maxD - minD) / 360) * L.w;
+      if (sx < 0 || sx + sw > L.w) { sx = 0; sw = L.w; }
+    }
+    const sy = clamp(((90 - maxP) / 180) * L.h, 0, L.h - 1);
+    const sh = clamp(((maxP - minP) / 180) * L.h, 2, L.h - sy);
+    const key = `${idx}|${Math.round(sx)}|${Math.round(sy)}|${Math.round(sw)}|${Math.round(sh)}`;
+    if (sample.key === key && sample.idx === idx && sample.data) return;
+    const scale = Math.min(1, 4096 / sw, 2048 / sh);
+    const bw = Math.max(2, Math.round(sw * scale)), bh = Math.max(2, Math.round(sh * scale));
+    if (sampleCanvas.width !== bw || sampleCanvas.height !== bh) { sampleCanvas.width = bw; sampleCanvas.height = bh; }
+    sampleCtx.imageSmoothingEnabled = true;
+    sampleCtx.imageSmoothingQuality = 'high';
+    sampleCtx.clearRect(0, 0, bw, bh);
+    sampleCtx.drawImage(img, sx, sy, sw, sh, 0, 0, bw, bh);
+    Object.assign(sample, { idx, key, sx, sy, sw, sh, w: bw, h: bh, data: sampleCtx.getImageData(0, 0, bw, bh).data });
+  }
+
+  /* ---------- 视角状态 ---------- */
   let lon0 = 105 * D2R, lat0 = 22 * D2R, zoom = 1, panX = 0, panY = 0;
   let paused = false, interacting = false, lastInput = 0, dirty = true;
   let anim = null;
 
   function setZoom(v) {
-    zoom = clamp(v, 1, 4.2);
+    zoom = clamp(v, 1, MAX_ZOOM);
     if (zoom <= 1.001) { panX = 0; panY = 0; }
     rebuildClusters();
     dirty = true;
@@ -71,20 +124,21 @@ if (root) {
     selected = null; renderDetail();
     dirty = true;
   }
-  function flyTo(lat, lng, z = 3.1) {
+  function flyTo(lat, lng, z = 5) {
     let d = lng * D2R - lon0;
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
-    anim = { from: [lon0, lat0, zoom, panX, panY], to: [lon0 + d, lat * D2R, clamp(z, 1, 4.2), 0, 0], t0: performance.now(), ms: 760 };
+    anim = { from: [lon0, lat0, zoom, panX, panY], to: [lon0 + d, lat * D2R, clamp(z, 1, MAX_ZOOM), 0, 0], t0: performance.now(), ms: 760 };
     lastInput = performance.now();
     dirty = true;
   }
   function coordText(lat, lng) {
-    const ns = lat >= 0 ? T('N', 'N') : T('S', 'S'), ew = lng >= 0 ? T('E', 'E') : T('W', 'W');
+    const ns = lat >= 0 ? 'N' : 'S', ew = lng >= 0 ? 'E' : 'W';
     return `${Math.abs(lat).toFixed(3)}°${ns} · ${Math.abs(lng).toFixed(3)}°${ew}`;
   }
 
   /* ---------- 数据与聚合 ---------- */
+  const DATA_URL = new URL('../../data/globe.json', import.meta.url).href;
   net.text(DATA_URL).then(raw => JSON.parse(raw))
     .then(j => {
       groups = Array.isArray(j.groups) ? j.groups : [];
@@ -100,7 +154,7 @@ if (root) {
 
   function rebuildClusters() {
     if (!dataReady) return;
-    const step = zoom < 1.5 ? 4 : zoom < 2.2 ? 1.5 : zoom < 3 ? 0.45 : 0.08;
+    const step = zoom < 1.5 ? 4 : zoom < 2.2 ? 1.5 : zoom < 3 ? 0.45 : zoom < 5 ? 0.08 : zoom < 9 ? 0.02 : zoom < 15 ? 0.006 : 0.002;
     const q = query.trim().toLowerCase();
     const map = new Map();
     for (const g of groups) {
@@ -108,18 +162,9 @@ if (root) {
       if (q && !g._low.includes(q)) continue;
       const k = Math.round(g.lat / step) + '|' + Math.round(g.lng / step);
       let c = map.get(k);
-      if (!c) {
-        c = { k, lat: 0, lng: 0, members: [], count: 0, heat: 0, kind: g.t };
-        map.set(k, c);
-      }
-      c.members.push(g);
-      c.count += g.c;
-      if (g.heat > c.heat) {
-        c.heat = g.heat;
-        c.lat = g.lat; c.lng = g.lng;
-        c.lead = g;
-        c.kind = g.t;
-      }
+      if (!c) { c = { k, lat: 0, lng: 0, members: [], count: 0, heat: 0, kind: g.t }; map.set(k, c); }
+      c.members.push(g); c.count += g.c;
+      if (g.heat > c.heat) { c.heat = g.heat; c.lat = g.lat; c.lng = g.lng; c.lead = g; c.kind = g.t; }
     }
     clusters = [...map.values()];
     if (selected && !clusters.some(c => c.members.includes(selected.members?.[0]))) { selected = null; renderDetail(); }
@@ -130,51 +175,7 @@ if (root) {
     return groups.filter(g => (kind === 'all' || g.t === kind) && (!q || g._low.includes(q)));
   }
 
-  /* ---------- 球面渲染 ---------- */
-  const off = document.createElement('canvas');
-  const octx = off.getContext('2d');
-  let oimg = null, obuf = null, SPH = 0, R = 0, sxArr = null, syArr = null;
-
-  function prepareSphere(size) {
-    if (size === SPH) return;
-    SPH = size; R = SPH / 2 - 1;
-    off.width = SPH; off.height = SPH;
-    oimg = octx.createImageData(SPH, SPH);
-    obuf = oimg.data;
-    sxArr = new Float32Array(SPH); syArr = new Float32Array(SPH);
-    for (let i = 0; i < SPH; i++) { sxArr[i] = (i - R) / R; syArr[i] = (R - i) / R; }
-  }
-
-  function renderSphere() {
-    const d = obuf, cosL = Math.cos(lon0), sinL = Math.sin(lon0), cosB = Math.cos(lat0), sinB = Math.sin(lat0);
-    for (let y = 0; y < SPH; y++) {
-      const yy = syArr[y], yy2 = yy * yy;
-      for (let x = 0; x < SPH; x++) {
-        const i = (y * SPH + x) * 4;
-        const xx = sxArr[x], r2 = xx * xx + yy2;
-        if (r2 > 1) { d[i + 3] = 0; continue; }
-        const z = Math.sqrt(1 - r2);
-        const rz = -yy * sinB + z * cosB;
-        const wy = yy * cosB + z * sinB;
-        const wx = xx * cosL + rz * sinL;
-        const wz = -xx * sinL + rz * cosL;
-        const lat = Math.asin(clamp(wy, -1, 1)) * R2D;
-        const lng = Math.atan2(wx, wz) * R2D;
-        let u = Math.floor((lng + 180) / 360 * tw) % tw; if (u < 0) u += tw;
-        let v = Math.floor((90 - lat) / 180 * th); v = clamp(v, 0, th - 1);
-        const ti = (v * tw + u) * 4;
-        const diff = Math.max(0, xx * -0.35 + yy * 0.32 + z * 0.88);
-        const light = 0.56 + 0.58 * diff;
-        const rim = Math.pow(1 - z, 4);
-        d[i] = Math.min(255, tex[ti] * light + 24 * rim);
-        d[i + 1] = Math.min(255, tex[ti + 1] * light + 68 * rim);
-        d[i + 2] = Math.min(255, tex[ti + 2] * light + 138 * rim);
-        d[i + 3] = 255;
-      }
-    }
-    octx.putImageData(oimg, 0, 0);
-  }
-
+  /* ---------- 球面渲染（按屏幕分辨率直接绘制，放大不糊） ---------- */
   const vecCache = new Map();
   function vecOf(g) {
     let v = vecCache.get(g.k);
@@ -194,27 +195,75 @@ if (root) {
     return { x: cx + rx * radius, y: cy - ny * radius, z: nz };
   }
 
+  function renderSphere(cx, cy, radius, w, h) {
+    const need = radius * Math.PI * 2;
+    let idx = -1;
+    for (let i = 0; i < LEVELS.length; i++) {
+      if (!levelImgs[i]) continue;
+      if (LEVELS[i].w <= need * 1.5) idx = i;
+      if (need > LEVELS[i].w * 0.78 && i + 1 < LEVELS.length) loadLevel(i + 1);
+    }
+    if (idx < 0) return;
+    const L = LEVELS[idx];
+    prepareSample(idx, cx, cy, radius, w, h);
+    const x0 = Math.max(0, Math.floor(cx - radius)), x1 = Math.min(w, Math.ceil(cx + radius));
+    const y0 = Math.max(0, Math.floor(cy - radius)), y1 = Math.min(h, Math.ceil(cy + radius));
+    const bw = x1 - x0, bh = y1 - y0;
+    if (bw <= 0 || bh <= 0) return;
+    if (bw !== frameW || bh !== frameH || !frameData) { frameData = ctx.createImageData(bw, bh); frameW = bw; frameH = bh; }
+    const d = frameData.data, s = sample.data, sw = sample.w, sh = sample.h;
+    const sx = sample.sx, sy = sample.sy, sScaleX = sw / sample.sw, sScaleY = sh / sample.sh;
+    const cosL = Math.cos(lon0), sinL = Math.sin(lon0), cosB = Math.cos(lat0), sinB = Math.sin(lat0);
+    for (let y = y0; y < y1; y++) {
+      const yy = (cy - y - .5) / radius, yy2 = yy * yy;
+      for (let x = x0; x < x1; x++) {
+        const i = ((y - y0) * bw + (x - x0)) * 4;
+        const xx = (x + .5 - cx) / radius, r2 = xx * xx + yy2;
+        if (r2 > 1) { d[i + 3] = 0; continue; }
+        const z = Math.sqrt(1 - r2);
+        const rz = -yy * sinB + z * cosB;
+        const wy = yy * cosB + z * sinB;
+        const wx = xx * cosL + rz * sinL;
+        const wz = -xx * sinL + rz * cosL;
+        const lat = Math.asin(clamp(wy, -1, 1)) * R2D;
+        const lng = Math.atan2(wx, wz) * R2D;
+        const iu = ((lng + 180) / 360) * L.w;
+        const iv = ((90 - lat) / 180) * L.h;
+        const bu = clamp(Math.round((iu - sx) * sScaleX), 0, sw - 1);
+        const bv = clamp(Math.round((iv - sy) * sScaleY), 0, sh - 1);
+        const ti = (bv * sw + bu) * 4;
+        const diff = Math.max(0, xx * -0.35 + yy * 0.32 + z * 0.88);
+        const light = 0.56 + 0.58 * diff;
+        const rim = Math.pow(1 - z, 4);
+        d[i] = Math.min(255, s[ti] * light + 24 * rim);
+        d[i + 1] = Math.min(255, s[ti + 1] * light + 68 * rim);
+        d[i + 2] = Math.min(255, s[ti + 2] * light + 138 * rim);
+        d[i + 3] = 255;
+      }
+    }
+    ctx.save();
+    ctx.shadowColor = 'rgba(48,128,214,.42)'; ctx.shadowBlur = 38;
+    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(10,30,60,.3)'; ctx.fill();
+    ctx.restore();
+    ctx.putImageData(frameData, x0, y0);
+  }
+
   let view = { cx: 0, cy: 0, radius: 0, w: 0, h: 0 };
   function draw() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ctx.clearRect(0, 0, w, h);
-    if (!tex) return;
+    if (!levelImgs[0]) return;
     const big = w > 820;
     const base = big ? Math.min(h * 0.92, w * 0.46) : Math.min(h * 0.44, w * 0.86);
     const diameter = base * zoom;
     const cx = (big ? (0.72 - Math.min(0.18, (zoom - 1) * 0.075)) * w : w * 0.5) + panX;
-    const cy = (big ? h * 0.5 : h * 0.27) + panY;
+    const cy = (big ? h * 0.5 : h * 0.3) + panY;
     const radius = diameter / 2;
     view = { cx, cy, radius, w, h };
-
-    prepareSphere(clamp(Math.round(base * Math.min(zoom, 3) * 0.95), 340, 760));
-    renderSphere();
-    ctx.save();
-    ctx.shadowColor = 'rgba(48,128,214,.42)'; ctx.shadowBlur = 38;
-    ctx.drawImage(off, cx - radius, cy - radius, diameter, diameter);
-    ctx.restore();
+    renderSphere(cx, cy, radius, w, h);
 
     // 经纬网格提示（极简，不绘制任何行政边界）
     ctx.save();
@@ -267,22 +316,21 @@ if (root) {
   }
 
   /* ---------- 详情卡 ---------- */
+  function previewSpan() { return zoom > 8 ? .25 : zoom > 4 ? 1.2 : zoom > 2 ? 5 : 14; }
+  function bestImage() {
+    for (let i = LEVELS.length - 1; i >= 0; i--) if (levelImgs[i]) return levelImgs[i];
+    return null;
+  }
   function previewCanvas(g) {
-    if (!img?.complete || !img.naturalWidth) return '';
-    const span = zoom > 2.4 ? 1.6 : zoom > 1.6 ? 5 : 14;
-    const sx = ((g.lng + 180) / 360) * img.naturalWidth;
-    const sy = ((90 - g.lat) / 180) * img.naturalHeight;
-    const sw = Math.max(8, span / 360 * img.naturalWidth);
-    const sh = Math.max(8, span / 180 * img.naturalHeight);
-    const left = clamp(sx - sw / 2, 0, img.naturalWidth - sw);
-    const top = clamp(sy - sh / 2, 0, img.naturalHeight - sh);
+    const img = bestImage();
+    if (!img?.naturalWidth) return '';
     return `<div class="earth-preview"><canvas id="earthPreviewCanvas" width="480" height="150"></canvas><span class="earth-cross"></span><span class="earth-preview-label">${T('卫星影像 · 位置预览', 'Satellite imagery · location preview')}</span></div>`;
   }
   function drawPreview(g) {
-    const pc = document.getElementById('earthPreviewCanvas');
+    const pc = document.getElementById('earthPreviewCanvas'), img = bestImage();
     if (!pc || !img?.naturalWidth) return;
     const c = pc.getContext('2d');
-    const span = zoom > 2.4 ? 1.6 : zoom > 1.6 ? 5 : 14;
+    const span = previewSpan();
     const sw = Math.max(8, span / 360 * img.naturalWidth);
     const sh = Math.max(8, span / 180 * img.naturalHeight);
     const sx = clamp(((g.lng + 180) / 360) * img.naturalWidth - sw / 2, 0, img.naturalWidth - sw);
@@ -309,9 +357,7 @@ if (root) {
       <div class="earth-detail-body">${rows}</div>
       <div class="earth-detail-foot">
         <button type="button" class="earth-zoomhere" data-earth="zoomhere">${T('放大到此处', 'Zoom to this point')}</button>
-        ${lead.t === 's'
-          ? `<a href="${esc(hrefOf(lead.items[0] || {}))}" target="_blank" rel="noopener">${T('打开名店', 'Open shop')} ↗</a>`
-          : `<a href="${esc(hrefOf(lead.items[0] || {}))}" target="_blank" rel="noopener">${T('打开小吃', 'Open snack')} ↗</a>`}
+        <a href="${esc(hrefOf(lead.items[0] || {}))}" target="_blank" rel="noopener">${lead.t === 's' ? T('打开名店', 'Open shop') : T('打开小吃', 'Open snack')} ↗</a>
       </div>`;
     detail.hidden = false;
     drawPreview(lead);
@@ -341,7 +387,7 @@ if (root) {
     kind = 'all';
     filterBar?.querySelectorAll('[data-kind]').forEach(btn => btn.classList.toggle('on', btn.dataset.kind === 'all'));
     rebuildClusters();
-    flyTo(g.lat, g.lng, 3.2);
+    flyTo(g.lat, g.lng, 5);
     selected = { k: g.k, lead: g, members: [g], count: g.c };
     renderDetail();
   });
@@ -355,7 +401,6 @@ if (root) {
   document.addEventListener('click', e => {
     if (!e.target.closest('.earth-searchbox') && resultsBox) resultsBox.hidden = true;
   });
-
   filterBar?.addEventListener('click', e => {
     const b = e.target.closest('[data-kind]'); if (!b) return;
     kind = b.dataset.kind;
@@ -396,7 +441,7 @@ if (root) {
     if (down) {
       const dx = p.x - down.x, dy = p.y - down.y;
       down.moved = Math.max(down.moved, Math.hypot(dx, dy));
-      if (down.shift || zoom > 1.02 && e.pointerType === 'mouse' && e.buttons === 2) {
+      if (down.shift || e.pointerType === 'mouse' && e.buttons === 2) {
         panX = down.px + dx; panY = down.py + dy;
       } else {
         const k = 0.0042 / Math.sqrt(zoom);
@@ -441,18 +486,18 @@ if (root) {
   canvas.addEventListener('wheel', e => {
     if (failed) return;
     e.preventDefault();
-    setZoom(zoom * Math.exp(-e.deltaY * 0.0011));
+    setZoom(zoom * Math.exp(-e.deltaY * 0.0014));
     lastInput = performance.now();
   }, { passive: false });
   canvas.addEventListener('keydown', e => {
     if (failed) return;
-    const k = 6 * D2R;
+    const k = 6 * D2R / Math.sqrt(zoom);
     if (e.key === 'ArrowLeft') lon0 += k;
     else if (e.key === 'ArrowRight') lon0 -= k;
     else if (e.key === 'ArrowUp') lat0 = clamp(lat0 + k, -75 * D2R, 75 * D2R);
     else if (e.key === 'ArrowDown') lat0 = clamp(lat0 - k, -75 * D2R, 75 * D2R);
-    else if (e.key === '+' || e.key === '=') setZoom(zoom * 1.25);
-    else if (e.key === '-') setZoom(zoom / 1.25);
+    else if (e.key === '+' || e.key === '=') setZoom(zoom * 1.5);
+    else if (e.key === '-') setZoom(zoom / 1.5);
     else if (e.key === 'Escape') { selected = null; renderDetail(); }
     else return;
     e.preventDefault(); interacting = true; lastInput = performance.now(); dirty = true;
@@ -461,8 +506,8 @@ if (root) {
   root.addEventListener('click', e => {
     const b = e.target.closest('[data-earth]'); if (!b) return;
     const act = b.dataset.earth;
-    if (act === 'in') setZoom(zoom * 1.35);
-    else if (act === 'out') setZoom(zoom / 1.35);
+    if (act === 'in') setZoom(zoom * 1.5);
+    else if (act === 'out') setZoom(zoom / 1.5);
     else if (act === 'reset') resetView();
     else if (act === 'pause') {
       paused = !paused;
@@ -471,7 +516,7 @@ if (root) {
     } else if (act === 'close') { selected = null; renderDetail(); }
     else if (act === 'zoomhere' && selected) {
       const g = selected.lead || selected.members[0];
-      flyTo(g.lat, g.lng, Math.max(3.2, zoom));
+      flyTo(g.lat, g.lng, Math.max(6, zoom));
     }
     interacting = false; lastInput = performance.now(); dirty = true;
   });
