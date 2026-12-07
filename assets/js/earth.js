@@ -14,16 +14,18 @@ if (root) {
   const tip = document.getElementById('earthTip');
   const detail = document.getElementById('earthDetail');
   const coordBox = document.getElementById('earthCoord');
-  const searchInput = document.getElementById('earthSearch');
-  const resultsBox = document.getElementById('earthResults');
+  // 全站只保留顶部一个搜索入口：这里接管它的输入与建议，直接驱动地球定位
+  const searchInput = document.getElementById('q') || document.getElementById('earthSearch');
+  const resultsBox = document.getElementById('suggest') || document.getElementById('earthResults');
   const filterBar = document.getElementById('earthExplorebar');
+  const defaultKind = root.dataset.defaultKind || 'all';
   const D2R = Math.PI / 180, R2D = 180 / Math.PI, MAX_ZOOM = 24;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nameOf = o => (ZH ? o?.zh || o?.en : o?.en || o?.zh) || '';
   const hrefOf = it => (ZH ? it.z : it.e) || it.z;
 
-  let groups = [], clusters = [], query = '', kind = 'all', selected = null, hovered = null;
+  let groups = [], clusters = [], query = '', kind = defaultKind, selected = null, hovered = null;
   let dataReady = false, failed = false;
   const ctx = canvas?.getContext('2d', { alpha: true });
   if (!ctx) failed = true;
@@ -375,21 +377,24 @@ if (root) {
     if (!q) { resultsBox.hidden = true; resultsBox.innerHTML = ''; return; }
     const list = filteredGroups().slice(0, 9);
     resultsBox.innerHTML = list.length
-      ? list.map(g => `<button type="button" data-id="${esc(g.k)}"><span class="earth-kind ${g.t === 's' ? 'shop' : 'area'}">${g.t === 's' ? T('店', 'Shop') : T('区', 'Area')}</span><span>${esc(nameOf(g.n))}</span><small>${esc(nameOf(g.r))}</small></button>`).join('')
-      : `<p>${T('没有找到匹配的位置', 'No matching location')}</p>`;
+      ? list.map(g => `<button type="button" class="sug-item" data-id="${esc(g.k)}"><span class="sug-name">${esc(nameOf(g.n))}</span><span class="sug-en">${esc(nameOf(g.r))}</span><span class="sug-tag">${g.t === 's' ? T('名店', 'Shop') : T('区域', 'Area')}</span></button>`).join('')
+      : `<p class="sug-empty">${T('没有找到匹配的位置', 'No matching location')}</p>`;
     resultsBox.hidden = false;
   }
-  resultsBox?.addEventListener('click', e => {
-    const b = e.target.closest('button[data-id]'); if (!b) return;
-    const g = groups.find(x => x.k === b.dataset.id); if (!g) return;
+  function focusGroup(g) {
+    if (!g) return;
     query = ''; if (searchInput) searchInput.value = '';
-    resultsBox.hidden = true;
-    kind = 'all';
-    filterBar?.querySelectorAll('[data-kind]').forEach(btn => btn.classList.toggle('on', btn.dataset.kind === 'all'));
+    if (resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; }
+    kind = defaultKind;
+    filterBar?.querySelectorAll('[data-kind]').forEach(btn => btn.classList.toggle('on', btn.dataset.kind === defaultKind));
     rebuildClusters();
     flyTo(g.lat, g.lng, 5);
     selected = { k: g.k, lead: g, members: [g], count: g.c };
     renderDetail();
+  }
+  resultsBox?.addEventListener('click', e => {
+    const b = e.target.closest('button[data-id]'); if (!b) return;
+    focusGroup(groups.find(x => x.k === b.dataset.id));
   });
   searchInput?.addEventListener('input', () => {
     query = searchInput.value || '';
@@ -398,8 +403,12 @@ if (root) {
     dirty = true;
   });
   searchInput?.addEventListener('focus', renderResults);
+  searchInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); focusGroup(filteredGroups()[0]); }
+    if (e.key === 'Escape' && resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; }
+  });
   document.addEventListener('click', e => {
-    if (!e.target.closest('.earth-searchbox') && resultsBox) resultsBox.hidden = true;
+    if (!e.target.closest('.search-box') && resultsBox) resultsBox.hidden = true;
   });
   filterBar?.addEventListener('click', e => {
     const b = e.target.closest('[data-kind]'); if (!b) return;
