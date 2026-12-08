@@ -1,1 +1,1 @@
-aW1wb3J0e2EsYixjLGQsZSxmLGd9ZnJvbSIuL2NodW5rLVBRTkM1UVFDLmpzIjtpbXBvcnQiLi9jaHVuay1IUFJaNlBLWC5qcyI7ZXhwb3J0e2YgYXMgYXBwbHlJMThuLGIgYXMgY3VycmVudExhbmcsZCBhcyBkZXRlY3RMYW5nLGEgYXMgcHJlZml4UGF0aCxjIGFzIHNldExhbmcsZyBhcyBzd2l0Y2hMYW5nLGUgYXMgdH07Cg==
+import{a,b,c,d,e,f,g}from"./chunk-PQNC5QQC.js";import"./chunk-HPRZ6PKX.js";export{f as applyI18n,b as currentLang,d as detectLang,a as prefixPath,c as setLang,g as switchLang,e as t};
