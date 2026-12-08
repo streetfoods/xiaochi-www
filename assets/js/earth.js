@@ -6,11 +6,16 @@ const root = document.getElementById('earthHome');
 if (root) {
   const ZH = !/^en\b/i.test(document.documentElement.lang || '');
   const T = (zh, en) => (ZH ? zh : en);
+  const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stage = document.getElementById('earthStage');
   const canvas = document.getElementById('earthCanvas');
   const fallback = document.getElementById('earthFallback');
   const mapBox = document.getElementById('earthMap');
   const pauseBtn = document.getElementById('earthPause');
+  if (REDUCED && pauseBtn) {
+    pauseBtn.textContent = '▶';
+    pauseBtn.title = T('继续自转', 'Resume rotation');
+  }
   const tip = document.getElementById('earthTip');
   const detail = document.getElementById('earthDetail');
   const coordBox = document.getElementById('earthCoord');
@@ -27,7 +32,7 @@ if (root) {
   const nameOf = o => (ZH ? o?.zh || o?.en : o?.en || o?.zh) || '';
   const hrefOf = it => (ZH ? it.z : it.e) || it.z;
 
-  let groups = [], clusters = [], query = '', kind = defaultKind, selected = null, hovered = null;
+  let groups = [], clusters = [], query = '', kind = defaultKind, selected = null, hovered = null, resultActive = -1;
   let dataReady = false, failed = false;
   const ctx = canvas?.getContext('2d', { alpha: true });
   function setKind(v) {
@@ -178,7 +183,7 @@ if (root) {
 
   /* ---------- 视角状态 ---------- */
   let lon0 = 105 * D2R, lat0 = 22 * D2R, zoom = 1, panX = 0, panY = 0;
-  let paused = false, interacting = false, lastInput = 0, dirty = true;
+  let paused = REDUCED, interacting = false, lastInput = 0, dirty = true;
   let anim = null;
 
   function setZoom(v) {
@@ -553,11 +558,12 @@ if (root) {
       ? list.map(g => `<button type="button" class="sug-item" data-id="${esc(g.k)}"><span class="sug-name">${esc(nameOf(g.n))}</span><span class="sug-en">${esc(nameOf(g.r))}</span><span class="sug-tag">${g.t === 's' ? T('名店', 'Shop') : T('区域', 'Area')}</span></button>`).join('')
       : `<p class="sug-empty">${T('没有找到匹配的位置', 'No matching location')}</p>`;
     resultsBox.hidden = false;
+    resultActive = -1;
   }
   function focusGroup(g) {
     if (!g) return;
     query = ''; if (searchInput) searchInput.value = '';
-    if (resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; }
+    if (resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; resultActive = -1; }
     if (kind !== 'all' && kind !== g.t) setKind(g.t);
     else kindControls().forEach(btn => {
       const on = btn.dataset.kind === kind;
@@ -581,8 +587,22 @@ if (root) {
   });
   searchInput?.addEventListener('focus', renderResults);
   searchInput?.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); focusGroup(filteredGroups()[0]); }
-    if (e.key === 'Escape' && resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; }
+    const items = resultsBox ? [...resultsBox.querySelectorAll('.sug-item')] : [];
+    if (!resultsBox?.hidden && items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      resultActive = e.key === 'ArrowDown'
+        ? (resultActive + 1) % items.length
+        : (resultActive <= 0 ? items.length - 1 : resultActive - 1);
+      items.forEach((el, i) => el.classList.toggle('is-active', i === resultActive));
+      items[resultActive].scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (resultActive >= 0 && items[resultActive]) items[resultActive].click();
+      else focusGroup(filteredGroups()[0]);
+    }
+    if (e.key === 'Escape' && resultsBox) { resultsBox.hidden = true; resultsBox.innerHTML = ''; resultActive = -1; }
   });
   document.addEventListener('click', e => {
     if (!e.target.closest('.search-box') && resultsBox) resultsBox.hidden = true;

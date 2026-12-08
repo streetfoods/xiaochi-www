@@ -1,27 +1,50 @@
-# 平台缓存语义（Cloudflare 生效；GH Pages 不认，由哈希命名+SW 兜底，架构 6.2）
+# 平台缓存与安全头（Cloudflare Pages 生效；GitHub Pages 忽略本文件）
+# 注意：assets 文件名不带内容哈希，禁止 immutable，否则新版本会一年不更新。
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.de https://server.arcgisonline.com; connect-src 'self' https://tile.openstreetmap.de https://server.arcgisonline.com; font-src 'self' data:
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.de https://server.arcgisonline.com https://*.is.autonavi.com; connect-src 'self' https://tile.openstreetmap.de https://server.arcgisonline.com https://*.is.autonavi.com; font-src 'self' data:; form-action 'self'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(self)
 
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=3600
 
 /data/*
   Cache-Control: no-cache
 
+/media/*
+  Cache-Control: public, max-age=86400
+
 /favicon.svg
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=86400
 
 /sw.js
   Cache-Control: no-cache
 
+/en/*
+  Cache-Control: no-cache
+
+/knowledge/*
+  Cache-Control: no-cache
+
 /index.html
+  Cache-Control: no-cache
+
+/region.html
+  Cache-Control: no-cache
+
+/terms.html
+  Cache-Control: no-cache
+
+/favs.html
   Cache-Control: no-cache
 
 /404.html
   Cache-Control: no-cache
 
 /cat/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: no-cache
+
+/
+  Cache-Control: no-cache
