@@ -7,7 +7,30 @@
 .fav-card .fav-name{font-weight:600;font-size:.95em}
 .fav-card .fav-region{font-size:.8em;color:var(--txt-3)}
 .favs-empty{text-align:center;color:var(--txt-3);padding:60px 0}
-.favs-empty a{color:var(--brand)}</style></head><body class="page-body"><header class="topbar"><a class="brand" href="https://www.xiaochi.org/" aria-label="小吃地图首页"><span class="brand-mark" aria-hidden="true">◎</span> <span class="brand-text">小吃地图</span></a><nav class="site-nav" aria-label="全站频道"><a class="site-nav-item on" href="https://www.xiaochi.org/" aria-current="page" title="卫星地图与全站精选"><span class="site-nav-ico" aria-hidden="true">◎</span><span class="site-nav-label">地图</span></a><a class="site-nav-item" href="https://snack.xiaochi.org/" title="全球街头小吃"><span class="site-nav-ico" aria-hidden="true">🍜</span><span class="site-nav-label">小吃</span></a><a class="site-nav-item" href="https://shop.xiaochi.org/" title="老字号与世界名店"><span class="site-nav-ico" aria-hidden="true">🏮</span><span class="site-nav-label">小吃店</span></a><a class="site-nav-item" href="https://food.xiaochi.org/" title="人物·技法·食俗·物产"><span class="site-nav-ico" aria-hidden="true">📚</span><span class="site-nav-label">知识</span></a></nav><div class="top-tools"><a class="icon-btn lang-toggle" href="/en/" style="display:inline-flex;align-items:center">EN</a> <button class="icon-btn theme-toggle" type="button" aria-label="切换深浅色"><span class="theme-ico" aria-hidden="true"></span></button></div></header><main class="favs-main"><h1>❤️ 我的收藏</h1><p class="favs-sub" id="favsSub"></p><div id="favsList"><p class="favs-empty">加载中…</p></div></main><script type="module">import { initData, getById, isSnack } from '/assets/js/entry.js';
+.favs-empty a{color:var(--brand)}</style></head><body class="page-body"><header class="topbar"><a class="brand" href="https://www.xiaochi.org/" aria-label="小吃地图首页"><span class="brand-mark" aria-hidden="true">◎</span> <span class="brand-text">小吃地图</span></a><nav class="site-nav" aria-label="全站频道"><a class="site-nav-item on" href="https://www.xiaochi.org/" aria-current="page" title="卫星地图与全站精选"><span class="site-nav-ico" aria-hidden="true">◎</span><span class="site-nav-label">地图</span></a><a class="site-nav-item" href="https://snack.xiaochi.org/" title="全球街头小吃"><span class="site-nav-ico" aria-hidden="true">🍜</span><span class="site-nav-label">小吃</span></a><a class="site-nav-item" href="https://shop.xiaochi.org/" title="老字号与世界名店"><span class="site-nav-ico" aria-hidden="true">🏮</span><span class="site-nav-label">小吃店</span></a><a class="site-nav-item" href="https://food.xiaochi.org/" title="人物·技法·食俗·物产"><span class="site-nav-ico" aria-hidden="true">📚</span><span class="site-nav-label">知识</span></a></nav><div class="top-tools"><a class="icon-btn lang-toggle" href="/en/" style="display:inline-flex;align-items:center">EN</a> <button class="icon-btn theme-toggle" type="button" aria-label="切换深浅色"><span class="theme-ico" aria-hidden="true"></span></button></div></header><script>(function(){
+  function toggleTheme(){
+    var d=document.documentElement;
+    var t=d.dataset.theme==='dark'?'light':(d.dataset.theme==='light'?'dark':(matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark'));
+    d.dataset.theme=t;
+    try{localStorage.setItem('xc-theme',t)}catch(e){}
+    var m=document.querySelector('meta[name="theme-color"]');
+    if(m)m.content=t==='dark'?'#16100b':'#f6efe7';
+    try{window.dispatchEvent(new CustomEvent('xc:theme',{detail:t}))}catch(e){}
+  }
+  function switchLang(){
+    var p=location.pathname,en=(p==='/en'||p.indexOf('/en/')===0),target;
+    if(en)target=(p==='/en'||p==='/en/')?'/':p.slice(3);
+    else target=(p==='/'||p==='/index.html'||!p)?'/en/':'/en'+p;
+    location.assign(target+location.search+location.hash);
+  }
+  document.addEventListener('click',function(e){
+    if(window.__xcGlobalUI)return;
+    var t=e.target&&e.target.closest&&e.target.closest('.theme-toggle');
+    if(t){e.preventDefault();toggleTheme();return}
+    var l=e.target&&e.target.closest&&e.target.closest('button.lang-toggle');
+    if(l){e.preventDefault();switchLang()}
+  });
+})();</script><main class="favs-main"><h1>❤️ 我的收藏</h1><p class="favs-sub" id="favsSub"></p><div id="favsList"><p class="favs-empty">加载中…</p></div></main><script type="module">import { initData, getById, isSnack } from '/assets/js/entry.js';
 try {
   await initData();
   const raw = JSON.parse(localStorage.getItem('xc-favs') || '[]');
